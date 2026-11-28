@@ -1,50 +1,30 @@
-"""
-SecureRAG-Field & Cyber-Physical Security Architecture
-Module: Local Edge RASP Security and Perception Guardrails
-Author: Cuong Dang (Tri Thuc Goc Architecture Contributor)
-"""
-
-import logging
-from core.config import SATURATION_THRESHOLD, MAX_SATURATED_PIXEL_RATIO, MIN_REQUIRED_ENTROPY
-
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - [RASP-SECURITY] - %(levelname)s - %(message)s')
+import numpy as np
 
 class EdgeSecurityNode:
-    def __init__(self):
-        self.node_status = "HEALTHY"
+    """
+    Phát hiện bão hòa cảm biến CMOS cục bộ (Tấn công Laser)
+    và phân biệt với ánh sáng tự nhiên diện rộng.
+    """
+    def __init__(self, saturation_threshold=250, laser_area_ratio_max=0.15):
+        self.sat_threshold = saturation_threshold
+        self.laser_area_max = laser_area_ratio_max
 
-    def audit_perception_integrity(self, frame_metadata: dict) -> dict:
-        """
-        Thực thi Hướng 1: Bảo mật lớp biên cho Robot/Drone.
-        Chặn đứng đòn tấn công bão hòa quang học và chèn video giả mạo (Replay Attack).
-        """
-        avg_pixel_intensity = frame_metadata.get("avg_intensity", 128.0)
-        saturated_ratio = frame_metadata.get("saturated_ratio", 0.0)
-        frame_entropy = frame_metadata.get("entropy", 5.0)
+    def inspect_optical_frame(self, frame_matrix):
+        frame = np.asarray(frame_matrix, dtype=np.float32)
+        total_pixels = frame.size
+        saturated_pixels = np.sum(frame >= self.sat_threshold)
+        sat_ratio = saturated_pixels / (total_pixels + 1e-12)
 
-        # 1. Kiểm tra tấn công làm mù cảm biến bằng Laser/Đèn LED công suất cao
-        if avg_pixel_intensity > SATURATION_THRESHOLD or saturated_ratio > MAX_SATURATED_PIXEL_RATIO:
-            logging.error("OPTO-ELECTRONIC INJECTION DETECTED: Localized CMOS saturation event confirmed.")
-            self.node_status = "ISOLATED"
+        # Tia laser tập trung năng lượng cực cao vào một điểm nhỏ (< 15% khung hình)
+        # Trong khi chói nắng tự nhiên làm sáng đều diện rộng (> 15% khung hình)
+        if 0.005 < sat_ratio <= self.laser_area_max:
             return {
-                "verdict": "ATTACK_DETECTED",
-                "risk_score": 1.0,
-                "recommended_action": "ISOLATE_NODE_AND_SWITCH_TO_BACKUP_CAM"
+                "is_safe": False,
+                "saturation_ratio": round(float(sat_ratio), 4),
+                "verdict": "OPTO_ELECTRONIC_LASER_INJECTION"
             }
-
-        # 2. Kiểm tra tấn công chèn video lậu (Replay Attack) dựa vào độ sụt giảm Entropy ngữ nghĩa
-        if frame_entropy < MIN_REQUIRED_ENTROPY:
-            logging.warning("REPLAY ATTACK INDICATION: Stream static anomaly detected (Low Entropy).")
-            return {
-                "verdict": "SEMANTIC_MUTATION_DETECTED",
-                "risk_score": 0.85,
-                "recommended_action": "INVALIDATE_PIPELINE_FREEZE_RETRIEVAL"
-            }
-
-        # Luồng dữ liệu an toàn
-        self.node_status = "HEALTHY"
         return {
-            "verdict": "INTEGRITY_PASSED",
-            "risk_score": 0.0,
-            "recommended_action": "FORWARD_TO_COMPUTE"
+            "is_safe": True,
+            "saturation_ratio": round(float(sat_ratio), 4),
+            "verdict": "CLEAN"
         }
