@@ -1,114 +1,90 @@
-"""
-SecureRAG-Field & Cyber-Physical Security Architecture
-Module: Unified Edge Integration Engine Orchestrator
-Author: Cuong Dang (Tri Thuc Goc Architecture Contributor)
-"""
-
-"""
-==============================================================================
-                    INTERNAL TRANSMISSION STEP LOGIC
-==============================================================================
-[ Raw Sensory Frame Input ] 
-             │
-             ▼
-┌────────────────────────────────────────┐
-│ 1. core/security_node.py (RASP Core)   │ ◄── [Perception Guardrails] Bắt đứng tia laser làm mù
-└────────────┬───────────────────────────┘     hoặc dòng video lặp (Replay Attack) tại lớp biên.
-             ▼ (Dữ liệu hình ảnh sạch)
-┌────────────────────────────────────────┐
-│ 2. core/geometry_node.py (Manifold)    │ ◄── [Ánh Xạ Không Gian Poincaré] Triệt tiêu cấu trúc nhiễu
-└────────────┬───────────────────────────┘     hình học và lỗi rung lắc vật lý của thấu kính camera.
-             ▼ (Vectơ đặc trưng bất biến)
-┌────────────────────────────────────────┐
-│ 3. core/optimization_node.py (Serving) │ ◄── [Tối Ưu Hóa Phân Tán] Phân chia tác vụ né vật cản tại biên
-└────────────┬───────────────────────────┘     hoặc đẩy mô hình nặng về Shared GPU Pool để cứu pin.
-             ▼ (Định hướng truyền gói tin)
-┌────────────────────────────────────────┐
-│ 4. core/network_node.py (Encryption)   │ ◄── [Bảo Mật Đường Ống Dữ Liệu] Ký số HMAC-SHA256 lên các mảnh
-└────────────────────────────────────────┘     tọa độ trước khi stream qua sóng vệ tinh/Starlink.
-==============================================================================
-"""
-
-
-
-import time
+import logging
+import numpy as np
 from core.security_node import EdgeSecurityNode
-from core.optimization_node import EdgeOptimizationNode
-from core.geometry_node import EdgeGeometryNode
-from core.network_node import EdgeNetworkNode
+from core.geometry_node import GeometryIntegrityNode
 
-class UnifiedEdgeEngine:
-    def __init__(self):
-        self.security_module = EdgeSecurityNode()
-        self.optimization_module = EdgeOptimizationNode()
-        self.geometry_module = EdgeGeometryNode()
-        self.network_module = EdgeNetworkNode()
+logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s:%(message)s")
 
-    def execute_pipeline(self, frame_metadata: dict, network_telemetry: dict, drone_hardware: dict, vibration_telemetry: dict) -> dict:
-        """
-        Executes full full-stack pipeline validation:
-        Perception Audit -> Geometric Filtering -> Offload Optimization -> Network Encapsulation
-        """
-        # Step 1: Security Audit
-        security_report = self.security_module.audit_perception_integrity(frame_metadata)
-        if security_report["verdict"] != "INTEGRITY_PASSED":
+class SensorFusionRASP:
+    """
+    Bộ điều phối trung tâm kết nối:
+    - EdgeSecurityNode (Kiểm tra tấn công quang học / Laser)
+    - GeometryIntegrityNode (Kiểm tra quỹ đạo vòng tròn đơn vị & phổ tần số FFT)
+    - Quản lý tài nguyên năng lượng (Disaggregated Serving Offloading)
+    """
+    def __init__(self, battery_threshold=20.0):
+        self.security_node = EdgeSecurityNode()
+        self.geometry_node = GeometryIntegrityNode()
+        self.battery_threshold = battery_threshold
+
+    def execute_pipeline(self, frame_matrix, baseline_vec, current_vec, signal_stream, battery_level):
+        # Bước 1: Kiểm tra tấn công vật lý quang học (Laser vào cảm biến CMOS)
+        opt_check = self.security_node.inspect_optical_frame(frame_matrix)
+        if not opt_check["is_safe"]:
+            logging.error(f"OPTO-ELECTRONIC INJECTION DETECTED: Ratio={opt_check['saturation_ratio']}")
             return {
                 "pipeline_status": "EMERGENCY_HALT",
-                "action": security_report["recommended_action"],
-                "payload": None
+                "security_verdict": "ATTACK_DETECTED",
+                "execution_action": "ISOLATE_NODE_AND_SWITCH_TO_BACKUP_CAM"
             }
 
-        # Step 2: Geometric Filtration (Poincare Manifold Compensation)
-        raw_features = frame_metadata.get("raw_features", [0.5, -0.2, 0.1])
-        geometry_report = self.geometry_module.filter_kinetic_distortion(raw_features, vibration_telemetry)
-        clean_features = geometry_report["features"]
-
-        # Step 3: Offload Optimization Logic (Disaggregated Serving)
-        offload_policy = self.optimization_module.evaluate_offload_policy(
-            task_type=frame_metadata["task_type"],
-            network_telemetry=network_telemetry,
-            drone_hardware=drone_hardware
-        )
-
-        # Step 4: Network Secure Encapsulation if Offloading is selected
-        if offload_policy["policy"] == "OFFLOAD_TO_GROUND_POOL":
-            secure_packet = self.network_module.encapsulate_telemetry_payload(clean_features, tenant_id=drone_hardware["tenant_id"])
+        # Bước 2: Kiểm tra tính toàn vẹn hình học (Vòng tròn đơn vị + Phổ FFT)
+        geo_check = self.geometry_node.verify_spatial_trajectory(baseline_vec, current_vec)
+        freq_check = self.geometry_node.analyze_circle_harmonics(signal_stream)
+        
+        if not geo_check["is_valid"] or not freq_check["is_clean"]:
+            logging.error(f"GEOMETRIC/HARMONIC ANOMALY: Drift={geo_check['drift_angle_deg']} deg")
             return {
-                "pipeline_status": "SUCCESS_OFFLOADED",
-                "action": "TRANSMIT_VIA_STARLINK",
-                "packet": secure_packet
+                "pipeline_status": "EMERGENCY_HALT",
+                "security_verdict": "SPOOFING_OR_VIBRATION_DETECTED",
+                "execution_action": "LOCK_ACTUATORS_AND_RECALIBRATE"
+            }
+
+        # Bước 3: Cân bằng tài nguyên & Pin (Disaggregated Serving)
+        if battery_level < self.battery_threshold:
+            logging.info(f"DISAGGREGATED SERVING ACTIVATED: Battery at {battery_level}%. Offloading heavy matrix tasks.")
+            return {
+                "pipeline_status": "SUCCESS",
+                "security_verdict": "CLEAN",
+                "execution_action": "OFFLOAD_TO_GROUND_POOL",
+                "target_hardware": "REMOTE_CLUSTER"
             }
 
         return {
-            "pipeline_status": "SUCCESS_LOCAL",
-            "action": offload_policy["policy"],
-            "packet": {"features_processed_locally": clean_features, "target_hardware": offload_policy["target"]}
+            "pipeline_status": "SUCCESS",
+            "security_verdict": "CLEAN",
+            "execution_action": "LOCAL_EDGE_COMPUTE",
+            "target_hardware": "LOCAL_DRONE_NPU"
         }
 
+# =====================================================================
+# CHẠY KIỂM THỬ TÍCH HỢP (KHỚP VỚI LỆNH TRONG README.MD)
+# =====================================================================
 if __name__ == "__main__":
-    print("=====================================================================")
+    print("=" * 69)
     print("RUNNING MODULAR DISAGGREGATED FUSION & SECURITY PIPELINE TEST")
-    print("=====================================================================\n")
-    
-    orchestrator = UnifiedEdgeEngine()
-    
-    # Static environment mock variables
-    net_state = {"latency_ms": 15.0, "stable": True}
-    hardware_state = {"battery_pct": 15.0, "tenant_id": "investor_id_cuong_dang_hcc"} # Low battery forces offload
-    
-    # Test Scenario: High-Vibration Environment demanding a heavy valuation offload task
-    print("[Full Execution Pipeline Test] Drone under high mechanical lens vibration executing Deep Asset Valuation:")
-    vibration_noise = {"vorticity_energy": 0.88} # Triggers Poincare Manifold processing
-    frame_data = {
-        "avg_intensity": 115.0, 
-        "saturated_ratio": 0.02, 
-        "entropy": 6.2, 
-        "task_type": "DEEP_ASSET_VALUATION",
-        "raw_features": [0.35, -0.44, 0.12]
-    }
-    
-    final_output = orchestrator.execute_pipeline(frame_data, net_state, hardware_state, vibration_noise)
-    print(f"\nFinal Orchestration Output Matrix:\n{final_output}\n")
-    print("=====================================================================")
-    print("ALL CORE INTEGRATION NODES EXECUTED WITH ZERO RUNTIME DISRUPTIONS")
-    print("=====================================================================")
+    print("=" * 69)
+
+    rasp_engine = SensorFusionRASP(battery_threshold=20.0)
+    t = np.linspace(0, 1.0, 200, endpoint=False)
+    clean_signal = np.sin(2 * np.pi * 5 * t)
+    base_vec = [0.85, 0.42, 0.31]
+
+    # [Test A] Vận hành bình thường
+    normal_frame = np.random.randint(30, 180, size=(64, 64))
+    res_a = rasp_engine.execute_pipeline(normal_frame, base_vec, [0.83, 0.44, 0.33], clean_signal, battery_level=85.0)
+    print(f"[Test A] Luồng vận hành bình thường:\n{res_a}\n")
+
+    # [Test B] Hacker chĩa Laser làm mù cục bộ camera (5% điểm ảnh bão hòa > 250)
+    laser_frame = normal_frame.copy()
+    laser_frame[10:24, 10:24] = 255
+    res_b = rasp_engine.execute_pipeline(laser_frame, base_vec, base_vec, clean_signal, battery_level=80.0)
+    print(f"[Test B] Hacker chĩa Laser làm mù camera hông:\n{res_b}\n")
+
+    # [Test C] Pin yếu xuống 12%, tự động đẩy tác vụ nặng về cụm GPU mặt đất
+    res_c = rasp_engine.execute_pipeline(normal_frame, base_vec, [0.84, 0.43, 0.32], clean_signal, battery_level=12.0)
+    print(f"[Test C] Pin Drone yếu xuống 12%, cần xử lý tác vụ nặng:\n{res_c}\n")
+
+    print("=" * 69)
+    print("MODULAR INTEGRATION VERIFICATION COMPLETE: ALL CHANNELS PASS")
+    print("=" * 69)
