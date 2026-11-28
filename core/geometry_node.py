@@ -1,64 +1,52 @@
-"""
-SecureRAG-Field & Cyber-Physical Security Architecture
-Module: Poincaré Manifold Geometric Filtering & Kinetic Vibration Compensation
-Author: Cuong Dang (Tri Thuc Goc Architecture Contributor)
-"""
+import numpy as np
 
-import math
-import logging
+class GeometryIntegrityNode:
+    """
+    Khóa biên quỹ đạo trên vòng tròn đơn vị (Pythagoras + Cauchy-Schwarz)
+    và phát hiện nhiễu tần số cao bằng Biến đổi Fourier (FFT).
+    """
+    def __init__(self, max_angle_drift_deg=15.0, freq_anomaly_threshold=0.35):
+        self.max_drift_rad = np.radians(max_angle_drift_deg)
+        self.freq_threshold = freq_anomaly_threshold
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - [GEOMETRY-MANIFOLD] - %(levelname)s - %(message)s')
+    def _normalize_to_unit_circle(self, vector):
+        norm = np.linalg.norm(vector)
+        return vector / norm if norm > 1e-12 else vector
 
-class EdgeGeometryNode:
-    def __init__(self):
-        # Hyperbolic metric constraints for invariant visual feature mapping
-        self.POINCARE_BOUNDING_PLANE = 1.0  # Poincare disk radius boundary (c = -1)
-        self.VIBRATION_ENTROPY_THRESHOLD = 0.75
+    def verify_spatial_trajectory(self, baseline_vec, current_vec):
+        u = self._normalize_to_unit_circle(np.asarray(baseline_vec, dtype=np.float64))
+        v = self._normalize_to_unit_circle(np.asarray(current_vec, dtype=np.float64))
 
-    def compute_hyperbolic_distance(self, u: list, v: list) -> float:
-        """
-        Calculates the invariant geodesic distance between two feature vectors in a Poincare Disk.
-        This provides geometric immunity against external rotational coordinate shifts.
-        """
-        # Ensure vectors reside strictly within the bounding plane radius (< 1.0)
-        sq_norm_u = sum(x**2 for x in u)
-        sq_norm_v = sum(x**2 for x in v)
-        
-        if sq_norm_u >= 1.0 or sq_norm_v >= 1.0:
-            raise ValueError("Vector coordinate coordinates breached the Poincare bounding plane.")
+        cos_theta = np.clip(np.dot(u, v), -1.0, 1.0)
+        angle_rad = np.arccos(cos_theta)
+        chord_dist = np.linalg.norm(u - v)
 
-        # Compute standard Euclidean distance delta
-        sq_dist = sum((x - y)**2 for x, y in zip(u, v))
-        
-        # Apply the Poincare metric tensor transformation
-        denominator = (1.0 - sq_norm_u) * (1.0 - sq_norm_v)
-        arcosh_argument = 1.0 + 2.0 * (sq_dist / denominator)
-        
-        # Accurate mathematical calculation of arcosh(x) = ln(x + sqrt(x^2 - 1))
-        return math.log(arcosh_argument + math.sqrt(arcosh_argument**2 - 1.0))
-
-    def filter_kinetic_distortion(self, visual_feature_vector: list, structural_vibration_matrix: dict) -> dict:
-        """
-        Thực thi Hướng 4: Ánh xạ không gian Poincaré để chống nhiễu camera do rung lắc vật lý.
-        Filters out high-frequency mechanical vorticity noise from clean environment telemetry.
-        """
-        vorticity_energy = structural_vibration_matrix.get("vorticity_energy", 0.0)
-        
-        # If mechanical vibration energy exceeds safety boundaries, activate hyperbolic stabilization
-        if vorticity_energy > self.VIBRATION_ENTROPY_THRESHOLD:
-            logging.warning(f"HIGH VIBRATION DETECTED ({vorticity_energy:.2f} J). Activating Hyperbolic Geodesic Projection.")
-            
-            # Map noisy input vector back onto an invariant geometric baseline to purge the distortion
-            stabilized_features = [x * (1.0 - (vorticity_energy * 0.1)) for x in visual_feature_vector]
-            
-            return {
-                "metric_status": "STABILIZED_HYPERBOLIC",
-                "features": stabilized_features,
-                "distortion_mitigated": True
-            }
-            
+        is_valid = bool(angle_rad <= self.max_drift_rad)
         return {
-            "metric_status": "GEOMETRICALLY_STABLE",
-            "features": visual_feature_vector,
-            "distortion_mitigated": False
+            "is_valid": is_valid,
+            "drift_angle_deg": round(float(np.degrees(angle_rad)), 2),
+            "chord_distance": round(float(chord_dist), 4),
+            "verdict": "CLEAN" if is_valid else "GEOMETRIC_DRIFT_DETECTED"
+        }
+
+    def analyze_circle_harmonics(self, signal_stream, sampling_rate=200.0):
+        signal = np.asarray(signal_stream, dtype=np.float64)
+        n = len(signal)
+        if n < 4:
+            return {"is_clean": True, "verdict": "INSUFFICIENT_DATA"}
+
+        centered_signal = signal - np.mean(signal)
+        fft_values = np.fft.rfft(centered_signal)
+        magnitudes = np.abs(fft_values)
+
+        total_energy = np.sum(magnitudes**2) + 1e-12
+        mid_idx = len(magnitudes) // 2
+        high_freq_energy = np.sum(magnitudes[mid_idx:]**2)
+        high_freq_ratio = high_freq_energy / total_energy
+
+        is_clean = bool(high_freq_ratio <= self.freq_threshold)
+        return {
+            "is_clean": is_clean,
+            "high_freq_noise_ratio": round(float(high_freq_ratio), 4),
+            "verdict": "HARMONIC_STABLE" if is_clean else "HIGH_FREQ_SABOTAGE_DETECTED"
         }
